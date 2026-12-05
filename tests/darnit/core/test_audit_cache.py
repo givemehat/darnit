@@ -651,3 +651,41 @@ class TestFullAuditCacheInvalidation:
 
         invalidate_full_audit_cache(str(temp_git_repo), "openssf-baseline")
         assert _read_full_audit(temp_git_repo) is None
+
+
+class TestTimezoneFreeTimestamp:
+    """Regression tests for issue #813: Cache reader TypeError for timezone-free timestamps."""
+
+    @pytest.mark.unit
+    def test_timezone_free_timestamp_returns_none(self, temp_git_repo, sample_results, sample_summary):
+        """verify that read_audit_cache returns None for timezone-free timestamps instead of raising TypeError."""
+        from datetime import datetime, UTC
+        import json
+        import os
+
+        # Write cache with timezone-aware timestamp (normal case)
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+
+        # Now simulate a timezone-free timestamp in the cache file
+        cache_path = os.path.join(str(temp_git_repo), ".darnit", "cache", "cache.json")
+        with open(cache_path) as f:
+            data = json.load(f)
+
+        # Set timezone-free timestamp
+        original_timestamp = data.get("timestamp")
+        data["timestamp"] = "2026-11-28T12:00:00"  # timezone-free ISO
+        with open(cache_path, "w") as f:
+            json.dump(data, f)
+
+        # Read should return None, not raise TypeError
+        result = read_audit_cache(str(temp_git_repo))
+        assert result is None, f"Expected None for timezone-free timestamp, got {result}"
+
+    @pytest.mark.unit
+    def test_timezone_aware_timestamp_still_works(self, temp_git_repo, sample_results, sample_summary):
+        """verify that normal timezone-aware timestamps still work correctly."""
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+
+        cache = read_audit_cache(str(temp_git_repo))
+        assert cache is not None
+        assert cache.get("version") == CACHE_VERSION
